@@ -385,3 +385,119 @@ expect_snapshot_plot(f, label = "barplot_genuine_zero")
 # A named atomic vector (#714)
 f = function() tinyplot(c("A" = 1, "B" = 2, "C" = 3), type = "barplot")
 expect_snapshot_plot(f, label = "barplot_named_vector")
+
+#
+## Stacked bars with negative values (#664)
+
+# Rectangles in drawing order (facet, then `by` group, vectorised over x), read
+# off the display list so that flipping and faceting are included.
+bar_rects = function(...) {
+  pdf(NULL)
+  on.exit(dev.off())
+  dev.control("enable")
+  tinyplot(...)
+  usr = par("usr")
+  dl = recordPlot()[[1]]
+  r = Filter(function(e) identical(e[[2]][[1]][["name"]], "C_rect"), dl)
+  r = do.call(rbind, lapply(seq_along(r), function(i) {
+    a = r[[i]][[2]]
+    data.frame(grp = i, xl = a[[2]], yb = a[[3]], xr = a[[4]], yt = a[[5]])
+  }))
+  list(rects = r, usr = usr)
+}
+
+sgn = data.frame(
+  x = factor(rep("a", 4)),
+  g = factor(c("p1", "n1", "p2", "n2"), levels = c("p1", "n1", "p2", "n2")),
+  y = c(4, -3, 2, -1)
+)
+expect_silent(bar_rects(y ~ x | g, data = sgn, type = "barplot"))
+res = bar_rects(y ~ x | g, data = sgn, type = "barplot")
+# positives stack up from zero, negatives down, each in level order
+expect_equal(res$rects$grp, 1:4)
+expect_equal(res$rects$yb, c(0, -3, 4, -4))
+expect_equal(res$rects$yt, c(4, 0, 6, -3))
+expect_equal(res$rects$xl, rep(1 - 5/12, 4))
+expect_equal(res$rects$xr, rep(1 + 5/12, 4))
+# y-range spans the separate extents: +6 and -4
+expect_equal(res$usr[3:4], c(-4, 6) * 1.02)
+
+# flipped: the same stacks along the x-axis
+res = bar_rects(y ~ x | g, data = sgn, type = "barplot", flip = TRUE)
+expect_equal(res$rects$xl, c(0, -3, 4, -4))
+expect_equal(res$rects$xr, c(4, 0, 6, -3))
+expect_equal(res$usr[1:2], c(-4, 6) * 1.02)
+
+# explicit limits are respected and leave the stacks unchanged
+res = bar_rects(y ~ x | g, data = sgn, type = "barplot", ylim = c(-10, 10))
+expect_equal(res$usr[3:4], c(-10, 10))
+expect_equal(res$rects$yb, c(0, -3, 4, -4))
+expect_equal(res$rects$yt, c(4, 0, 6, -3))
+
+# a category that changes sign across x switches stacks, keeping its order
+rev_dat = data.frame(
+  date = factor(rep(c("d1", "d2"), each = 2)),
+  g = factor(rep(c("A", "B"), 2)),
+  y = c(3, -1, -2, 4)
+)
+res = bar_rects(y ~ date | g, data = rev_dat, type = "barplot")
+# group A at d1 and d2, then group B at d1 and d2
+expect_equal(res$rects$grp, c(1, 1, 2, 2))
+expect_equal(res$rects$yb, c(0, -2, -1, 0))
+expect_equal(res$rects$yt, c(3, 0, 0, 4))
+expect_equal(res$usr[3:4], c(-2, 4) * 1.02)
+
+# all-negative stacks hang down from zero
+neg_dat = data.frame(x = factor(c("a", "a")), g = factor(c("A", "B")), y = c(-2, -3))
+res = bar_rects(y ~ x | g, data = neg_dat, type = "barplot")
+expect_equal(res$rects$yb, c(-2, -5))
+expect_equal(res$rects$yt, c(0, -2))
+expect_equal(res$usr[3:4], c(-5.1, 0))
+
+# all-positive stacks are unchanged (and still need no `beside`)
+pos_dat = data.frame(x = factor(c("a", "a")), g = factor(c("A", "B")), y = c(2, 3))
+expect_silent(bar_rects(y ~ x | g, data = pos_dat, type = "barplot"))
+res = bar_rects(y ~ x | g, data = pos_dat, type = "barplot")
+expect_equal(res$rects$yb, c(0, 2))
+expect_equal(res$rects$yt, c(2, 5))
+
+# a zero sits on the positive stack, as in an all-positive chart
+zero_sgn = data.frame(
+  x = factor(rep("a", 3)), g = factor(c("A", "B", "C")), y = c(2, 0, -1)
+)
+res = bar_rects(y ~ x | g, data = zero_sgn, type = "barplot")
+expect_equal(res$rects$yb, c(0, 2, -1))
+expect_equal(res$rects$yt, c(2, 2, 0))
+
+# an unobserved cell (mean of nothing) is not drawn and does not shift others
+miss_dat = data.frame(
+  x = factor(c("a", "a", "b")), g = factor(c("A", "B", "A")), y = c(2, -1, -3)
+)
+res = bar_rects(y ~ x | g, data = miss_dat, type = "barplot")
+expect_equal(nrow(res$rects), 3L)
+expect_equal(res$rects$grp, c(1, 1, 2))
+expect_equal(res$rects$yb, c(0, -3, -1))
+expect_equal(res$rects$yt, c(2, 0, 0))
+expect_equal(res$usr[3:4], c(-3, 2) * 1.02)
+
+# facets stack within each panel
+fac_dat = data.frame(
+  x = factor(rep("a", 4)), g = factor(rep(c("A", "B"), 2)),
+  f = factor(rep(c("F1", "F2"), each = 2)), y = c(1, -2, -3, 4)
+)
+res = bar_rects(y ~ x | g, data = fac_dat, facet = ~f, type = "barplot")
+# panel F1 (groups A, B), then panel F2
+expect_equal(res$rects$grp, 1:4)
+expect_equal(res$rects$yb, c(0, -2, -3, 0))
+expect_equal(res$rects$yt, c(1, 0, 0, 4))
+
+# centering has no signed split, so it still falls back to `beside`
+expect_warning(
+  tinyplot(y ~ x | g, data = sgn, type = type_barplot(center = TRUE)),
+  "'center' is used"
+)
+
+# an explicit offset keeps one running total across signs (as before)
+res = bar_rects(y ~ x | g, data = sgn, type = type_barplot(offset = 0))
+expect_equal(res$rects$yb, c(0, 4, 1, 3))
+expect_equal(res$rects$yt, c(4, 1, 3, 2))

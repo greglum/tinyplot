@@ -24,7 +24,12 @@ type_barplot(
 the midpoints of the bars is always 1.)}
 
 \item{beside}{logical. In case of a \code{by} grouping variable, should bars be
-juxtaposed? Default is to use stacked bars instead.}
+juxtaposed? Default is to use stacked bars instead. For default
+uncentered stacked bars (\code{center = FALSE}, \code{offset = NULL}), positive
+values stack upwards and negative values downwards from zero, each in
+the order of the \code{by} levels; centered stacks (\code{center = TRUE} or a
+numeric value) fall back to \code{beside = TRUE} when values are negative,
+and explicit \code{offset} layouts keep their offset geometry.}
 
 \item{center}{logical or numeric. In case of stacked barplots (\code{beside = FALSE})
 should the bars be centered (or all start at zero, default)? If set to
@@ -73,8 +78,10 @@ aliases. Note that the ranking is applied to the \emph{aggregated} bars, i.e.
 whatever \code{fun} produced, rather than the underlying rows. With \code{by}
 groups or facets, a single ordering is computed and shared across all of
 them, by summing each category's bars over every group and facet. For
-stacked bars that sum is the height of the full stack; with
-\code{beside = TRUE} it is the group total rather than any individual bar. (A
+non-negative stacked bars that sum is the height of the full stack
+(for signed stacks with negative values, it is the net sum rather than
+the total visible span); with \code{beside = TRUE} it is the group total
+rather than any individual bar. (A
 factor carries one level order, so a per-facet ranking is not
 expressible.)
 \item \code{"asis"} or \code{"rev"} permute the existing levels without consulting the

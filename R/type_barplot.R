@@ -9,7 +9,12 @@
 #' @param width numeric, optional vector of bar widths. (The distance between
 #'   the midpoints of the bars is always 1.)
 #' @param beside logical. In case of a `by` grouping variable, should bars be
-#'   juxtaposed? Default is to use stacked bars instead.
+#'   juxtaposed? Default is to use stacked bars instead. For default
+#'   uncentered stacked bars (`center = FALSE`, `offset = NULL`), positive
+#'   values stack upwards and negative values downwards from zero, each in
+#'   the order of the `by` levels; centered stacks (`center = TRUE` or a
+#'   numeric value) fall back to `beside = TRUE` when values are negative,
+#'   and explicit `offset` layouts keep their offset geometry.
 #' @param center logical or numeric. In case of stacked barplots (`beside = FALSE`)
 #'   should the bars be centered (or all start at zero, default)? If set to
 #'   `TRUE` the center is at the mid-point of the middle category (in case of
@@ -39,8 +44,10 @@
 #'     whatever `fun` produced, rather than the underlying rows. With `by`
 #'     groups or facets, a single ordering is computed and shared across all of
 #'     them, by summing each category's bars over every group and facet. For
-#'     stacked bars that sum is the height of the full stack; with
-#'     `beside = TRUE` it is the group total rather than any individual bar. (A
+#'     non-negative stacked bars that sum is the height of the full stack
+#'     (for signed stacks with negative values, it is the net sum rather than
+#'     the total visible span); with `beside = TRUE` it is the group total
+#'     rather than any individual bar. (A
 #'     factor carries one level order, so a per-facet ranking is not
 #'     expressible.)
 #'     - `"asis"` or `"rev"` permute the existing levels without consulting the
@@ -460,9 +467,18 @@ data_barplot = function(width = 5/6, beside = FALSE, center = FALSE, offset = NU
             }
           }
         }
-        if (is.null(offset) && is.null(aside) && isFALSE(null_by) && isFALSE(facet_by) && !beside && any(datapoints$y < 0)) {
-          warning("'beside' must be TRUE if there are negative 'y' values")
-          beside = TRUE
+        ## Stacked bars with negative values: positive values stack upwards and
+        ## negative values downwards from zero, each in `by`-level order. A
+        ## centered stack has no such split, so it still falls back to `beside`.
+        ## Explicit `offset` layouts keep their running total across signs.
+        signed = FALSE
+        if (is.null(offset) && is.null(aside) && isFALSE(null_by) && isFALSE(facet_by) && !beside && any(datapoints$y < 0, na.rm = TRUE)) {
+          if (isFALSE(center)) {
+            signed = TRUE
+          } else {
+            warning("'beside' must be TRUE if there are negative 'y' values and 'center' is used")
+            beside = TRUE
+          }
         }
         if (beside & !isFALSE(center)) {
           warning("'center' is currently only supported for 'beside = FALSE'")
@@ -486,6 +502,9 @@ data_barplot = function(width = 5/6, beside = FALSE, center = FALSE, offset = NU
             interaction(datapoints$x, datapoints$facet),
             function(idx) {
               z = datapoints$y[idx]
+              if (signed) {
+                return(c(sum(pmin(z, 0), na.rm = TRUE), sum(pmax(z, 0), na.rm = TRUE)))
+              }
               keep = !is_off[idx]
               zc = z; zc[!keep] = 0
               c(0, sum(zc, na.rm = TRUE)) - offset_sum(z[keep], center = center)
@@ -548,6 +567,18 @@ data_barplot = function(width = 5/6, beside = FALSE, center = FALSE, offset = NU
             })
             yb = if (facet_by) 0 else unlist(lapply(cs, `[`, -(nb + 1L)))
             yt = if (facet_by) df$y else unlist(lapply(cs, `[`, -1L))
+            if (signed) {
+              ## separate running totals for each sign; zeros sit on the
+              ## positive stack, as they do in an all-positive chart
+              lagsum = function(v) cumsum(c(0, v))[seq_along(v)]
+              neg = df$y < 0
+              pos = pmax(df$y, 0)
+              ngv = pmin(df$y, 0)
+              pos_lo = ave(pos, df$x, FUN = lagsum)
+              neg_hi = ave(ngv, df$x, FUN = lagsum)
+              yb = ifelse(neg, neg_hi + ngv, pos_lo)
+              yt = ifelse(neg, neg_hi, pos_lo + pos)
+            }
             ## set-aside rows: standalone bars stacked from their baseline value
             if (any(is_off)) {
               base = aside[as.character(df$by[is_off])]

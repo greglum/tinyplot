@@ -34,6 +34,12 @@ where the formatting is also better._
   meeting at the plot's midpoint, and left-justified legends share a left
   edge under `"left!"` too. Corner keywords such as `"bottomright!"` stack
   the pair in that corner. (#472, #765 @grantmcdermott)
+- Stacked barplots (`type_barplot()`) now support negative values. Positive
+  values stack upwards and negative values downwards from zero, each in the
+  order of the `by` levels, as is common for balance-of-payments charts.
+  Previously, these fell back to `beside = TRUE` with a warning. Centered
+  stacks (`center = TRUE` or a numeric value) keep the old fallback, and
+  explicit `offset` layouts are unchanged. (#664 @greglum)
 
 ### Bug fixes
 
